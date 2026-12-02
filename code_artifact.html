@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>공유 학습공간 좌석 현황 및 예약 시스템</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      background-color: #f4f6f9;
+    }
+    /* 좌석 버튼 호버 및 전환 효과 */
+    .seat-btn {
+      transition: all 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .seat-btn:hover {
+      transform: translateY(-2px) scale(1.06);
+      z-index: 10;
+    }
+    /* 목적별 추천 구역 하이라이트 애니메이션 */
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(59, 130, 246, 0); }
+    }
+    .zone-highlight {
+      animation: pulseBorder 1.8s infinite;
+      border-color: #2563eb !important;
+      background-color: rgba(239, 246, 255, 0.65) !important;
+    }
+    .zone-dimmed {
+      opacity: 0.42;
+      filter: grayscale(25%);
+    }
+    /* 내 예약 좌석 강조 링 */
+    .my-seat-ring {
+      box-shadow: 0 0 0 3px #f59e0b, 0 4px 10px rgba(245, 158, 11, 0.4);
+      animation: bounceSlow 1.4s infinite;
+    }
+    @keyframes bounceSlow {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- 상단 네비게이션 헤더 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center text-slate-900 font-bold text-lg shadow-inner shrink-0">
+          🏫
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">공유 학습공간 좌석 현황 및 예약 시스템</h1>
+            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              100% 사전·현장 예약제 운영
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mt-0.5">
+            구역별 소음·대화 허용 기준을 확인하고 목적에 맞는 좌석을 예약 후 이용해 주세요.
+          </p>
+        </div>
+      </div>
+
+      <!-- 시뮬레이션 시계 & 데이터 프리셋 컨트롤 -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div class="bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-1.5 flex items-center gap-2.5">
+          <span class="text-xs text-slate-400">현재 기준 시각</span>
+          <span id="simClockDisplay" class="font-mono font-bold text-amber-400 text-sm sm:text-base">14:00</span>
+          <button
+            onclick="advanceTime(30)"
+            title="시연용: 30분 경과 시뮬레이션"
+            class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-100 px-2 py-1 rounded-lg font-medium transition cursor-pointer"
+          >
+            +30분 경과
+          </button>
+        </div>
+
+        <button
+          onclick="toggleSamplePreset()"
+          id="presetToggleBtn"
+          class="text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 px-3 py-2 rounded-xl font-medium transition cursor-pointer"
+        >
+          전체 비우기
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 컨테이너 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 1. 구역별 실시간 현황 & 소음·활동 정책 카드 (Q, G, C 요약) -->
+    <section aria-label="구역별 현황 요약" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <!-- 전체 요약 카드 -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">전체 좌석 현황</span>
+          <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">총 104석</span>
+        </div>
+        <div class="my-2 flex items-baseline gap-2">
+          <span id="totalAvailableCount" class="text-3xl font-extrabold text-slate-900">0</span>
+          <span class="text-sm font-medium text-slate-500">석 이용 가능</span>
+        </div>
+        <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+          <div id="totalOccupancyBar" class="bg-slate-800 h-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="mt-2 flex justify-between text-xs text-slate-500">
+          <span>사용 중: <strong id="totalOccupiedCount" class="text-slate-700">0</strong>석</span>
+          <span>점유율: <strong id="totalOccupancyRate" class="text-slate-700">0%</strong></span>
+        </div>
+      </div>
+
+      <!-- Q 구역 카드 -->
+      <div onclick="filterByPurpose('Q')" class="cursor-pointer bg-white hover:border-blue-400 rounded-2xl p-4 shadow-sm border-2 border-blue-100 transition flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm flex items-center justify-center">Q</span>
+            <h2 class="font-bold text-slate-900 text-sm sm:text-base">개인학습 구역</h2>
+          </div>
+          <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+            🔇 정숙 필수
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 mt-1.5">대화·통화·키보드 소음 자제. 혼자 깊이 몰입하여 읽고 공부하는 공간</p>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span class="text-slate-500">잔여 <strong id="qAvailable" class="text-blue-600 text-base font-bold">0</strong> / 48석</span>
+          <span id="qRate" class="font-semibold text-slate-600">점유율 0%</span>
+        </div>
+      </div>
+
+      <!-- G 구역 카드 -->
+      <div onclick="filterByPurpose('G')" class="cursor-pointer bg-white hover:border-amber-400 rounded-2xl p-4 shadow-sm border-2 border-amber-100 transition flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-amber-500 text-white font-bold text-sm flex items-center justify-center">G</span>
+            <h2 class="font-bold text-slate-900 text-sm sm:text-base">협업 구역</h2>
+          </div>
+          <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+            💬 대화·토론 허용
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 mt-1.5">팀 과제, 화면 공유, 조별 회의 가능. 눈치 보지 않고 자유롭게 소통하는 공간</p>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span class="text-slate-500">잔여 <strong id="gAvailable" class="text-amber-600 text-base font-bold">0</strong> / 24석</span>
+          <span id="gRate" class="font-semibold text-slate-600">점유율 0%</span>
+        </div>
+      </div>
+
+      <!-- C 구역 카드 -->
+      <div onclick="filterByPurpose('C')" class="cursor-pointer bg-white hover:border-emerald-400 rounded-2xl p-4 shadow-sm border-2 border-emerald-100 transition flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-emerald-600 text-white font-bold text-sm flex items-center justify-center">C</span>
+            <h2 class="font-bold text-slate-900 text-sm sm:text-base">개방형 공용 좌석</h2>
+          </div>
+          <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            🔉 소규모 대화 가능
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 mt-1.5">가벼운 자료 탐색, 노트북 작업 및 낮은 목소리의 짧은 의견 교환 허용 공간</p>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span class="text-slate-500">잔여 <strong id="cAvailable" class="text-emerald-600 text-base font-bold">0</strong> / 32석</span>
+          <span id="cRate" class="font-semibold text-slate-600">점유율 0%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 목적별 추천 구역 찾기 & 내 예약 조회/연장 툴바 -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <!-- 목적별 추천 필터 (A학생/B학생 문제 해결 기능) -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-bold text-slate-700 mr-1">🎯 학습 목적별 구역 찾기:</span>
+        <button
+          onclick="filterByPurpose('ALL')"
+          id="btn-purpose-ALL"
+          class="purpose-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white transition cursor-pointer"
+        >
+          전체 구역 보기
+        </button>
+        <button
+          onclick="filterByPurpose('Q')"
+          id="btn-purpose-Q"
+          class="purpose-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition cursor-pointer"
+        >
+          📖 혼자 조용히 정독 (Q구역)
+        </button>
+        <button
+          onclick="filterByPurpose('G')"
+          id="btn-purpose-G"
+          class="purpose-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition cursor-pointer"
+        >
+          🗣️ 팀 과제·화면 공유 대화 (G구역)
+        </button>
+        <button
+          onclick="filterByPurpose('C')"
+          id="btn-purpose-C"
+          class="purpose-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
+        >
+          💻 자료 검색·가벼운 작업 (C구역)
+        </button>
+      </div>
+
+      <!-- 내 예약 조회 / 시간 연장 / 퇴실 검색 바 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 sm:w-56">
+          <input
+            type="text"
+            id="mySearchInput"
+            placeholder="학생 이름 입력 (예약 조회/연장)"
+            onkeydown="if(event.key==='Enter') searchMyReservation()"
+            class="w-full pl-3 pr-8 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          />
+          <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+        </div>
+        <button
+          onclick="searchMyReservation()"
+          class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition cursor-pointer shrink-0"
+        >
+          내 좌석 찾기
+        </button>
+      </div>
+    </section>
+
+    <!-- 내 예약 검색 결과 배너 (검색 시 동적 표시) -->
+    <div id="myReservationBanner" class="hidden bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div id="myReservationInfo" class="text-sm text-slate-800"></div>
+        <div id="myReservationActions" class="flex flex-wrap items-center gap-2"></div>
+      </div>
+    </div>
+
+    <!-- 3. 공유 학습공간 배치도 (제공된 사진 구조 100% 반영) -->
+    <section class="bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-slate-200">
+      <!-- 범례 및 이용 안내 헤더 -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span>🗺️ 공유 학습공간 실시간 배치도</span>
+            <span class="text-xs font-normal text-slate-500">(좌석을 클릭하여 예약하거나 연장·퇴실할 수 있습니다)</span>
+          </h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs font-medium">
+          <div class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded bg-white border-2 border-emerald-500 inline-block"></span>
+            <span class="text-slate-700">예약 가능 (빈 좌석)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded bg-slate-400 border border-slate-500 inline-block"></span>
+            <span class="text-slate-700">예약 완료 (이용 중)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded bg-amber-400 border-2 border-amber-600 inline-block"></span>
+            <span class="text-slate-700">내 예약 좌석</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 배치도 외곽 프레임 (가로 스크롤 방지 및 반응형 그리드) -->
+      <div class="w-full overflow-x-auto pb-2">
+        <div class="min-w-[860px] border-4 border-slate-700 rounded-2xl bg-slate-50/70 p-4 sm:p-6 relative">
+
+          <!-- 상단 영역: 좌측 Q 구역 (개인학습 48석) + 우측 G 구역 (협업 24석) -->
+          <div class="grid grid-cols-12 gap-5">
+
+            <!-- [좌상단] Q 구역: 개인학습 구역 (48석 = 16석 테이블 3개, 2행 배치 구조 반영) -->
+            <div id="zone-box-Q" class="col-span-7 rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-4 transition-all duration-300">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-lg bg-blue-600 text-white font-extrabold text-base flex items-center justify-center shadow-sm">Q</span>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="font-bold text-slate-900 text-base">개인학습 구역</h3>
+                      <span class="text-xs font-semibold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md">48석</span>
+                    </div>
+                    <p class="text-[11px] text-blue-800 font-medium">🔇 정숙 필수 구역 · 대화 및 소음 엄격 제한</p>
+                  </div>
+                </div>
+                <span id="zone-badge-Q" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white text-blue-700 border border-blue-200 shadow-xs">
+                  잔여 0석
+                </span>
+              </div>
+
+              <!-- Q 구역 테이블 컨테이너 (배치도 그림과 동일한 3개 대형 책상 블록: 상단 2열, 하단 1열 또는 3블록 균등 분할) -->
+              <div id="tables-Q" class="grid grid-cols-2 gap-4 mt-2">
+                <!-- JS로 Q-01 ~ Q-48 생성 -->
+              </div>
+            </div>
+
+            <!-- [우상단] G 구역: 협업 구역 (24석 = 6인용 협업 테이블 4개, 2x2 배치) -->
+            <div id="zone-box-G" class="col-span-5 rounded-2xl border-2 border-amber-200 bg-amber-50/45 p-4 transition-all duration-300">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-lg bg-amber-500 text-white font-extrabold text-base flex items-center justify-center shadow-sm">G</span>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="font-bold text-slate-900 text-base">협업 구역</h3>
+                      <span class="text-xs font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">24석</span>
+                    </div>
+                    <p class="text-[11px] text-amber-900 font-medium">🗣️ 팀플·토론·화면공유 대화 허용 구역</p>
+                  </div>
+                </div>
+                <span id="zone-badge-G" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white text-amber-800 border border-amber-200 shadow-xs">
+                  잔여 0석
+                </span>
+              </div>
+
+              <!-- G 구역 테이블 컨테이너 (2열 x 2행 = 4개 테이블, 각 6석) -->
+              <div id="tables-G" class="grid grid-cols-2 gap-4 mt-2">
+                <!-- JS로 G-01 ~ G-24 생성 -->
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 중앙 주요 이동 통로 (Corridor) -->
+          <div class="my-4 py-2 px-4 rounded-xl bg-white/80 border border-dashed border-slate-300 flex items-center justify-between text-xs text-slate-400">
+            <span>◀ 좌측 구역 이동 통로</span>
+            <span class="font-medium text-slate-500 tracking-wide">공용 이동 통로 (구역 간 소음 차단 완충 동선)</span>
+            <span>출입구 / 안내 데스크 방면 ▶</span>
+          </div>
+
+          <!-- 하단 영역: 좌측 C 구역 (개방형 공용 좌석 32석) + 중앙 출입구 화살표 + 우측 안내 데스크 -->
+          <div class="grid grid-cols-12 gap-5 items-stretch">
+
+            <!-- [좌하단] C 구역: 개방형 공용 좌석 (32석 = 좌측 그린 파티션 + 16석 테이블 2개) -->
+            <div id="zone-box-C" class="col-span-8 rounded-2xl border-2 border-emerald-200 bg-emerald-50/45 p-4 transition-all duration-300">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center shadow-sm">C</span>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="font-bold text-slate-900 text-base">개방형 공용 좌석</h3>
+                      <span class="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">32석</span>
+                    </div>
+                    <p class="text-[11px] text-emerald-800 font-medium">🔉 개방형 자유 학습 · 낮은 목소리의 소규모 대화 가능</p>
+                  </div>
+                </div>
+                <span id="zone-badge-C" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white text-emerald-700 border border-emerald-200 shadow-xs">
+                  잔여 0석
+                </span>
+              </div>
+
+              <div class="flex items-center gap-4 mt-2">
+                <!-- 배치도 좌측 끝 녹색 파티션/플랜터 구조물 -->
+                <div class="w-10 self-stretch rounded-xl bg-emerald-700/20 border-2 border-emerald-600/40 flex flex-col items-center justify-center py-2 px-1 shrink-0" title="공간 분리 파티션 및 플랜터">
+                  <span class="text-base">🌿</span>
+                  <span class="text-[10px] font-bold text-emerald-900 writing-vertical mt-1 text-center leading-tight">분리<br>파티션</span>
+                </div>
+
+                <!-- C 구역 테이블 컨테이너 (2개의 긴 테이블, 각 16석) -->
+                <div id="tables-C" class="flex-1 grid grid-cols-2 gap-4">
+                  <!-- JS로 C-01 ~ C-32 생성 -->
+                </div>
+              </div>
+            </div>
+
+            <!-- [우하단] 출입구 통로 및 안내 데스크 (배치도 우하단 구조 반영) -->
+            <div class="col-span-4 flex items-stretch gap-3">
+              <!-- 출입구 인디케이터 -->
+              <div class="w-20 flex flex-col items-center justify-end pb-1 shrink-0">
+                <div class="flex-1 flex flex-col items-center justify-center text-slate-400">
+                  <span class="text-xs font-bold text-slate-600 mb-1">진입 동선</span>
+                  <svg class="w-6 h-12 text-slate-600 animate-bounce" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6" />
+                  </svg>
+                </div>
+                <div class="w-full py-2 px-2 rounded-xl bg-slate-800 text-white text-center shadow-sm">
+                  <div class="text-xs font-bold tracking-wider">출입구</div>
+                  <div class="text-[10px] text-slate-300">ENTRANCE</div>
+                </div>
+              </div>
+
+              <!-- 안내 데스크 블록 -->
+              <div class="flex-1 rounded-2xl border-2 border-slate-300 bg-stone-100/90 p-4 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-800 text-sm">안내 데스크</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-stone-200 text-stone-700">INFO</span>
+                </div>
+
+                <!-- 안내 데스크 일러스트 (배치도 그림의 L자형 데스크와 의자 모티브) -->
+                <div class="my-3 flex flex-col items-center justify-center">
+                  <div class="relative w-32 h-16 flex items-end justify-center">
+                    <!-- 의자/스태프 아이콘 -->
+                    <div class="w-7 h-7 rounded-full bg-slate-600 text-white text-xs flex items-center justify-center mb-5 shadow">
+                      👤
+                    </div>
+                    <!-- L자형 데스크 -->
+                    <div class="absolute bottom-0 left-2 w-8 h-12 bg-amber-700/80 rounded-t-md border border-amber-900/40"></div>
+                    <div class="absolute bottom-0 left-2 right-2 h-5 bg-amber-700/80 rounded-md border border-amber-900/40 flex items-center justify-center">
+                      <span class="text-[9px] text-amber-50 font-semibold tracking-widest">DESK</span>
+                    </div>
+                  </div>
+                </div>
+
+                <p class="text-[11px] text-slate-600 leading-snug bg-white/80 p-2 rounded-lg border border-stone-200">
+                  무단 착석·소음 불편 신고 및 현장 예약 키오스크 지원
+                </p>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 현재 실시간 예약자 현황 목록 (빠른 확인 및 연장/퇴실 지원) -->
+    <section class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+        <div>
+          <h3 class="font-bold text-slate-900 text-sm sm:text-base">📋 현재 예약 이용자 현황 (실시간)</h3>
+          <p class="text-xs text-slate-500">예약제를 통해 배정된 좌석만 이용 가능하며, 종료 전 +1시간 단위로 연장할 수 있습니다.</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-slate-500">구역 필터:</span>
+          <select id="listZoneFilter" onchange="renderReservationList()" class="border border-slate-300 rounded-lg px-2.5 py-1 bg-white text-slate-700 font-medium focus:outline-none">
+            <option value="ALL">전체 구역</option>
+            <option value="Q">Q 구역 (개인학습)</option>
+            <option value="G">G 구역 (협업)</option>
+            <option value="C">C 구역 (개방형)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/80">
+              <th class="py-2.5 px-3 font-semibold">좌석 번호</th>
+              <th class="py-2.5 px-3 font-semibold">구역 성격</th>
+              <th class="py-2.5 px-3 font-semibold">예약자</th>
+              <th class="py-2.5 px-3 font-semibold">이용 시간 (기본 3시간)</th>
+              <th class="py-2.5 px-3 font-semibold">남은 시간</th>
+              <th class="py-2.5 px-3 font-semibold text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="reservationTableBody" class="divide-y divide-slate-100">
+            <!-- JS로 렌더링 -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 좌석 예약 / 상세 관리 모달 -->
+  <div id="seatModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
+      <!-- 모달 헤더 -->
+      <div id="modalHeader" class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <span id="modalZoneTag" class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500 text-white">Q 구역</span>
+          <h3 id="modalTitle" class="text-lg font-bold mt-1">좌석 예약하기</h3>
+        </div>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-lg cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <!-- 모달 본문 -->
+      <div id="modalBody" class="p-6 space-y-4">
+        <!-- JS로 빈 좌석 예약 폼 또는 사용 중 좌석 연장/퇴실 UI 삽입 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 컨테이너 (alert() 대체) -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 공간 및 구역 설정 데이터 (제공된 배치도 및 좌석 점유 데이터 기준)
+    // =========================================================================
+    const ZONE_CONFIG = {
+      Q: {
+        code: 'Q',
+        name: '개인학습 구역',
+        total: 48,
+        ruleBadge: '🔇 정숙 필수 (대화 금지)',
+        ruleDesc: '조용한 개인 학습 전용 구역입니다. 대화, 통화 및 반복적인 소음 유발 행동이 금지됩니다.',
+        colorClass: 'blue',
+        tables: [
+          { id: 'Q-T1', label: '개인 테이블 1', start: 1, count: 16 },
+          { id: 'Q-T2', label: '개인 테이블 2', start: 17, count: 16 },
+          { id: 'Q-T3', label: '개인 테이블 3', start: 33, count: 16 }
+        ]
+      },
+      G: {
+        code: 'G',
+        name: '협업 구역',
+        total: 24,
+        ruleBadge: '🗣️ 협업·대화 허용',
+        ruleDesc: '팀 과제, 화면 공유, 조별 회의 등 자유로운 대화가 허용되는 구역입니다.',
+        colorClass: 'amber',
+        tables: [
+          { id: 'G-T1', label: '협업 테이블 1', start: 1, count: 6 },
+          { id: 'G-T2', label: '협업 테이블 2', start: 7, count: 6 },
+          { id: 'G-T3', label: '협업 테이블 3', start: 13, count: 6 },
+          { id: 'G-T4', label: '협업 테이블 4', start: 19, count: 6 }
+        ]
+      },
+      C: {
+        code: 'C',
+        name: '개방형 공용 좌석',
+        total: 32,
+        ruleBadge: '🔉 개방형 (소규모 대화 가능)',
+        ruleDesc: '개방형 자유 학습 공간으로, 주변에 방해되지 않는 낮은 목소리의 짧은 의견 교환이 가능합니다.',
+        colorClass: 'emerald',
+        tables: [
+          { id: 'C-T1', label: '개방 테이블 1', start: 1, count: 16 },
+          { id: 'C-T2', label: '개방 테이블 2', start: 17, count: 16 }
+        ]
+      }
+    };
+
+    // 시뮬레이션 기준 시각 (분 단위 저장, 기본 14:00 = 840분 - 피크 시간대 반영)
+    let currentMinutes = 14 * 60;
+    let isPresetLoaded = true;
+    let currentPurposeFilter = 'ALL';
+    let highlightedStudentName = '';
+
+    // 좌석 상태 저장소: { 'Q-01': { seatId, zone, studentName, startMin, endMin, extensions } }
+    let reservations = {};
+
+    // =========================================================================
+    // 2. 시간 및 이름 마스킹 유틸리티 함수 (항상 가운데 글자 *표 처리 적용)
+    // =========================================================================
+    function formatStudentName(rawName) {
+      const name = (rawName || '').trim();
+      if (!name) return '';
+      if (name.length === 1) return '*';
+      if (name.length === 2) return `${name[0]}*`;
+      // 3글자('이승환' -> '이*환') 및 4글자 이상('남궁민수' -> '남**수') 가운데 *표 처리
+      return `${name[0]}${'*'.repeat(name.length - 2)}${name[name.length - 1]}`;
+    }
+
+    function formatTime(totalMins) {
+      const normalized = ((totalMins % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(normalized / 60)).padStart(2, '0');
+      const mm = String(normalized % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+// ... existing code ... -->
+    function loadRealisticPreset() {
+      reservations = {};
+      const sampleNames = [
+        '이승환', '김서연', '박지훈', '최다은', '정우성', '한소희', '강민준', '윤채린',
+        '송강호', '장원영', '임채원', '한승민', '오유진', '서준호', '신예린', '권태현',
+        '황소율', '안지호', '송다은', '전현준', '홍서현', '유성민', '문채은', '양진우',
+        '손수아', '배지성', '백지우', '허민재', '남궁민수', '심하윤', '노준영', '하예은',
+        '곽도현', '성지아', '차민규', '주서윤', '우태양', '구보람', '나현수', '민지혜',
+        '진우석', '엄채린', '원준혁', '천소민', '방시우', '공예진', '현동현', '변서아',
+        '염지훈', '추민서', '도현우', '소유나', '석진호', '선우빈', '설하린', '마준서',
+        '길다혜', '연승우', '위서진', '표지환', '명수연', '기태윤', '반하은', '왕민혁',
+        '금지유', '옥준표', '육서현', '인도훈', '맹채원', '제갈공명', '사공윤'
+      ];
+
+      let nameIdx = 0;
+      const occupyList = [
+        // Q 구역: 48석 중 40석 점유 (83.3% - 데이터상 14:00 피크 수준)
+        ...Array.from({ length: 40 }, (_, i) => `Q-${String(i + 1).padStart(2, '0')}`),
+        // G 구역: 24석 중 17석 점유 (70.8%)
+        ...Array.from({ length: 17 }, (_, i) => `G-${String(i + 1).padStart(2, '0')}`),
+        // C 구역: 32석 중 24석 점유 (75.0%)
+        ...Array.from({ length: 24 }, (_, i) => `C-${String(i + 1).padStart(2, '0')}`)
+      ];
+
+      occupyList.forEach((seatId, idx) => {
+        const zone = seatId.split('-')[0];
+        const studentName = sampleNames[nameIdx % sampleNames.length];
+        nameIdx++;
+        const offsetBefore = (idx % 5) * 30;
+        const startMin = currentMinutes - offsetBefore;
+        const endMin = startMin + 180; // 기본 3시간
+        reservations[seatId] = {
+          seatId,
+          zone,
+          studentName,
+          startMin,
+          endMin,
+          extensions: 0
+        };
+      });
+    }
+
+    function formatRemaining(remMins) {
+      if (remMins <= 0) return '만료됨';
+      const h = Math.floor(remMins / 60);
+      const m = remMins % 60;
+      if (h > 0 && m > 0) return `${h}시간 ${m}분 남음`;
+      if (h > 0) return `${h}시간 남음`;
+      return `${m}분 남음`;
+    }
+
+    // =========================================================================
+    // 3. 시간 경과 및 프리셋 제어
+    // =========================================================================
+    function advanceTime(mins) {
+      currentMinutes += mins;
+      if (currentMinutes >= 24 * 60) {
+        currentMinutes -= 24 * 60;
+      }
+
+      // 만료된 예약 자동 퇴실 처리
+      let expiredSeats = [];
+      Object.keys(reservations).forEach((seatId) => {
+        if (reservations[seatId].endMin <= currentMinutes) {
+          expiredSeats.push(`${seatId}(${formatStudentName(reservations[seatId].studentName)})`);
+          delete reservations[seatId];
+        }
+      });
+
+      renderAll();
+      if (highlightedStudentName) {
+        searchMyReservation(true);
+      }
+
+      if (expiredSeats.length > 0) {
+        showToast(`시간 경과(${formatTime(currentMinutes)}): 이용 종료된 ${expiredSeats.length}개 좌석이 자동 반납되었습니다.`, 'info');
+      } else {
+        showToast(`현재 기준 시각이 ${formatTime(currentMinutes)}로 업데이트되었습니다.`, 'info');
+      }
+    }
+
+    function toggleSamplePreset() {
+      const btn = document.getElementById('presetToggleBtn');
+      if (isPresetLoaded) {
+        reservations = {};
+        isPresetLoaded = false;
+        btn.textContent = '피크타임 현황 불러오기';
+        clearMySearch();
+        showToast('모든 좌석이 비워졌습니다. 원하는 좌석을 클릭해 직접 예약해 보세요.', 'info');
+      } else {
+        loadRealisticPreset();
+        isPresetLoaded = true;
+        btn.textContent = '전체 비우기';
+        showToast('14:00 피크 시간대 좌석 점유 현황(104석 중 81석 이용 중)을 불러왔습니다.', 'info');
+      }
+      renderAll();
+    }
+
+    // =========================================================================
+    // 4. 목적별 구역 하이라이트 필터 (A학생/B학생 해결 기능)
+    // =========================================================================
+    function filterByPurpose(purpose) {
+      currentPurposeFilter = purpose;
+
+      document.querySelectorAll('.purpose-btn').forEach(btn => {
+        btn.classList.remove('ring-2', 'ring-offset-1', 'ring-slate-900', 'bg-slate-900', 'text-white');
+      });
+
+      const activeBtn = document.getElementById(`btn-purpose-${purpose}`);
+      if (activeBtn) {
+        if (purpose === 'ALL') {
+          activeBtn.classList.add('bg-slate-900', 'text-white');
+        } else {
+          activeBtn.classList.add('ring-2', 'ring-offset-1', 'ring-slate-900');
+        }
+      }
+
+      ['Q', 'G', 'C'].forEach(z => {
+        const box = document.getElementById(`zone-box-${z}`);
+        if (!box) return;
+        box.classList.remove('zone-highlight', 'zone-dimmed');
+        if (purpose !== 'ALL') {
+          if (z === purpose) {
+            box.classList.add('zone-highlight');
+          } else {
+            box.classList.add('zone-dimmed');
+          }
+        }
+      });
+
+      const msgMap = {
+        ALL: '전체 구역(Q·G·C)의 실시간 좌석 현황을 표시합니다.',
+        Q: '🔇 [개인학습 구역 Q] 조용히 혼자 정독·집중하기 좋은 구역입니다. 빈 좌석(초록 테두리)을 선택하세요.',
+        G: '🗣️ [협업 구역 G] 팀 과제·화면 공유·대화가 허용되는 구역입니다. 눈치 보지 않고 회의할 수 있습니다.',
+        C: '🔉 [개방형 공용 좌석 C] 자료 검색 및 낮은 목소리의 짧은 의견 교환이 가능한 개방형 공간입니다.'
+      };
+      showToast(msgMap[purpose], 'info');
+    }
+
+    // =========================================================================
+    // 5. 배치도 좌석 렌더링 및 통계 업데이트
+    // =========================================================================
+    function createSeatButton(seatId) {
+      const res = reservations[seatId];
+      const isMine = res && highlightedStudentName && res.studentName === highlightedStudentName;
+
+      if (!res) {
+        // 예약 가능 (빈 좌석)
+        return `
+          <button
+            onclick="openSeatModal('${seatId}')"
+            title="${seatId} · 예약 가능 (클릭하여 3시간 예약)"
+            class="seat-btn h-8 px-1 rounded-lg bg-white hover:bg-emerald-50 border-2 border-emerald-500 text-slate-800 text-[10px] font-bold shadow-2xs flex flex-col items-center justify-center leading-none cursor-pointer"
+          >
+            <span class="font-mono text-[9px] text-emerald-700">${seatId.split('-')[1]}</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">가능</span>
+          </button>
+        `;
+      } else {
+        // 예약된 좌석
+        const displayName = formatStudentName(res.studentName);
+        const mineClass = isMine
+          ? 'bg-amber-400 border-2 border-amber-700 text-slate-950 my-seat-ring'
+          : 'bg-slate-400/90 hover:bg-slate-500 border border-slate-500 text-white';
+
+        return `
+          <button
+            onclick="openSeatModal('${seatId}')"
+            title="${seatId} · ${displayName} (${formatTime(res.startMin)}~${formatTime(res.endMin)})"
+            class="seat-btn h-8 px-1 rounded-lg ${mineClass} text-[10px] font-semibold shadow-2xs flex flex-col items-center justify-center leading-none cursor-pointer overflow-hidden"
+          >
+            <span class="font-mono text-[9px] opacity-85">${seatId.split('-')[1]}</span>
+            <span class="truncate max-w-full font-bold mt-0.5">${displayName}</span>
+          </button>
+        `;
+      }
+    }
+
+    function renderZoneTables(zoneCode, containerId, colsPerSide) {
+      const container = document.getElementById(containerId);
+      const zone = ZONE_CONFIG[zoneCode];
+      if (!container || !zone) return;
+
+      container.innerHTML = zone.tables.map((tbl, idx) => {
+        const half = Math.ceil(tbl.count / 2);
+        const topSeats = [];
+        const bottomSeats = [];
+
+        for (let i = 0; i < tbl.count; i++) {
+          const seatNum = String(tbl.start + i).padStart(2, '0');
+          const seatId = `${zoneCode}-${seatNum}`;
+          if (i < half) {
+            topSeats.push(createSeatButton(seatId));
+          } else {
+            bottomSeats.push(createSeatButton(seatId));
+          }
+        }
+
+        const spanClass = (zoneCode === 'Q' && idx === 2) ? 'col-span-2 max-w-[66%] mx-auto w-full' : '';
+
+        return `
+          <div class="${spanClass} bg-white/95 rounded-xl p-2.5 border border-slate-200/90 shadow-2xs">
+            <div class="flex items-center justify-between mb-1.5 px-0.5">
+              <span class="text-[10px] font-bold text-slate-500">${tbl.label}</span>
+              <span class="text-[10px] font-mono text-slate-400">${zoneCode}-${String(tbl.start).padStart(2, '0')}~${String(tbl.start + tbl.count - 1).padStart(2, '0')}</span>
+            </div>
+            <!-- 상단 좌석 열 -->
+            <div class="grid gap-1" style="grid-template-columns: repeat(${colsPerSide}, minmax(0, 1fr));">
+              ${topSeats.join('')}
+            </div>
+            <!-- 책상 상판 표현 -->
+            <div class="my-1.5 h-3.5 rounded-md bg-amber-200/75 border border-amber-300/80 flex items-center justify-center">
+              <span class="text-[8px] font-bold tracking-widest text-amber-900/60">TABLE</span>
+            </div>
+            <!-- 하단 좌석 열 -->
+            <div class="grid gap-1" style="grid-template-columns: repeat(${colsPerSide}, minmax(0, 1fr));">
+              ${bottomSeats.join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStats() {
+      const counts = { Q: 0, G: 0, C: 0 };
+      Object.values(reservations).forEach(r => {
+        if (counts[r.zone] !== undefined) counts[r.zone]++;
+      });
+
+      const totalOccupied = counts.Q + counts.G + counts.C;
+      const totalAvailable = 104 - totalOccupied;
+      const totalRate = Math.round((totalOccupied / 104) * 100);
+
+      document.getElementById('totalAvailableCount').textContent = totalAvailable;
+      document.getElementById('totalOccupiedCount').textContent = totalOccupied;
+      document.getElementById('totalOccupancyRate').textContent = `${totalRate}%`;
+      document.getElementById('totalOccupancyBar').style.width = `${totalRate}%`;
+
+      ['Q', 'G', 'C'].forEach(z => {
+        const cap = ZONE_CONFIG[z].total;
+        const occ = counts[z];
+        const avail = cap - occ;
+        const rate = Math.round((occ / cap) * 100);
+
+        document.getElementById(`${z.toLowerCase()}Available`).textContent = avail;
+        document.getElementById(`${z.toLowerCase()}Rate`).textContent = `점유율 ${rate}%`;
+        document.getElementById(`zone-badge-${z}`).textContent = `잔여 ${avail} / ${cap}석`;
+      });
+
+      document.getElementById('simClockDisplay').textContent = formatTime(currentMinutes);
+    }
+
+    function renderReservationList() {
+      const tbody = document.getElementById('reservationTableBody');
+      const filterZone = document.getElementById('listZoneFilter').value;
+
+      const list = Object.values(reservations)
+        .filter(r => filterZone === 'ALL' || r.zone === filterZone)
+        .sort((a, b) => a.seatId.localeCompare(b.seatId));
+
+      if (list.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="py-8 text-center text-slate-400 text-xs sm:text-sm">
+              현재 조건에 해당하는 예약 이용자가 없습니다. 상단 배치도에서 빈 좌석을 클릭해 예약해 보세요.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = list.map(res => {
+        const remMins = res.endMin - currentMinutes;
+        const zoneInfo = ZONE_CONFIG[res.zone];
+        const displayName = formatStudentName(res.studentName);
+        const badgeStyle =
+          res.zone === 'Q' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+          res.zone === 'G' ? 'bg-amber-50 text-amber-800 border-amber-200' :
+                             'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+        const isLowTime = remMins <= 30;
+
+        return `
+          <tr class="hover:bg-slate-50/90 transition">
+            <td class="py-2.5 px-3 font-mono font-bold text-slate-900">${res.seatId}</td>
+            <td class="py-2.5 px-3">
+              <span class="text-xs font-semibold px-2 py-0.5 rounded-md border ${badgeStyle}">
+                ${zoneInfo.name}
+              </span>
+            </td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${displayName}</td>
+            <td class="py-2.5 px-3 text-slate-600">
+              ${formatTime(res.startMin)} ~ <strong>${formatTime(res.endMin)}</strong>
+              ${res.extensions > 0 ? `<span class="ml-1 text-[11px] text-blue-600 font-semibold">(+${res.extensions}시간 연장됨)</span>` : ''}
+            </td>
+            <td class="py-2.5 px-3">
+              <span class="text-xs font-bold px-2 py-0.5 rounded-full ${isLowTime ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'}">
+                ${formatRemaining(remMins)}
+              </span>
+            </td>
+            <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
+              <button
+                onclick="extendReservation('${res.seatId}', 60)"
+                class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition cursor-pointer"
+              >
+                +1시간 연장
+              </button>
+              <button
+                onclick="checkoutSeat('${res.seatId}')"
+                class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer"
+              >
+                퇴실
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderZoneTables('Q', 'tables-Q', 8);
+      renderZoneTables('G', 'tables-G', 3);
+      renderZoneTables('C', 'tables-C', 8);
+      renderStats();
+      renderReservationList();
+    }
+
+    // =========================================================================
+    // 6. 좌석 클릭 모달 (신규 3시간 예약 / 기존 예약 연장 및 퇴실)
+    // =========================================================================
+    function openSeatModal(seatId) {
+      const zoneCode = seatId.split('-')[0];
+      const zoneInfo = ZONE_CONFIG[zoneCode];
+      const existing = reservations[seatId];
+
+      const modal = document.getElementById('seatModal');
+      const modalHeader = document.getElementById('modalHeader');
+      const modalZoneTag = document.getElementById('modalZoneTag');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalBody = document.getElementById('modalBody');
+
+      const headerColors = {
+        Q: 'bg-blue-900',
+        G: 'bg-amber-900',
+        C: 'bg-emerald-900'
+      };
+      const tagColors = {
+        Q: 'bg-blue-500 text-white',
+        G: 'bg-amber-500 text-slate-950',
+        C: 'bg-emerald-500 text-white'
+      };
+
+      modalHeader.className = `px-6 py-4 ${headerColors[zoneCode]} text-white flex items-center justify-between`;
+      modalZoneTag.className = `text-xs font-bold px-2 py-0.5 rounded ${tagColors[zoneCode]}`;
+      modalZoneTag.textContent = `${zoneInfo.code} 구역 · ${zoneInfo.name}`;
+
+      if (!existing) {
+        // [빈 좌석] 신규 예약 UI (기본 3시간)
+        const defaultEnd = currentMinutes + 180;
+        modalTitle.textContent = `${seatId} 좌석 예약하기`;
+
+        modalBody.innerHTML = `
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+            <div class="font-bold text-slate-800 flex items-center justify-between">
+              <span>구역 이용 규칙 안내</span>
+              <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">${zoneInfo.ruleBadge}</span>
+            </div>
+            <p class="text-slate-600 leading-relaxed">${zoneInfo.ruleDesc}</p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label for="reserveStudentName" class="block text-xs font-bold text-slate-700 mb-1">
+                예약자 학생 이름 <span class="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                id="reserveStudentName"
+                placeholder="예: 이승환"
+                onkeydown="if(event.key==='Enter') confirmReservation('${seatId}')"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p class="text-[11px] text-slate-400 mt-1">
+                * 개인정보 보호를 위해 화면에는 가운데 글자가 *표(예: 이*환)로 표시됩니다.
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between text-xs">
+              <span class="text-slate-600 font-medium">기본 이용 시간 (3시간)</span>
+              <strong class="text-blue-800 text-sm">${formatTime(currentMinutes)} ~ ${formatTime(defaultEnd)}</strong>
+            </div>
+
+            <label class="flex items-start gap-2 text-xs text-slate-700 cursor-pointer select-none pt-1">
+              <input type="checkbox" id="agreeZoneRule" checked class="mt-0.5 rounded text-blue-600 focus:ring-blue-500" />
+              <span>위 구역의 소음·대화 허용 기준을 확인했으며, 예약된 좌석만 이용하는 것에 동의합니다.</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2 pt-2">
+            <button
+              onclick="closeModal()"
+              class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              onclick="confirmReservation('${seatId}')"
+              class="flex-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+            >
+              예약 확정 (3시간)
+            </button>
+          </div>
+        `;
+      } else {
+        // [사용 중 좌석] 예약 상세 조회 · 시간 연장 · 퇴실 UI (예약자 성함 *표 마스킹 표시)
+        const remMins = existing.endMin - currentMinutes;
+        const maskedName = formatStudentName(existing.studentName);
+        modalTitle.textContent = `${seatId} 좌석 이용 정보`;
+
+        modalBody.innerHTML = `
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-sm">
+            <div class="flex justify-between items-center">
+              <span class="text-slate-500">예약 학생</span>
+              <div class="flex items-center gap-1.5">
+                <strong id="modalStudentNameDisplay" class="text-slate-900 text-base">${maskedName}</strong>
+              </div>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-500">구역 안내</span>
+              <span class="font-semibold text-slate-700">${zoneInfo.ruleBadge}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-500">이용 시간</span>
+              <strong class="text-slate-900">${formatTime(existing.startMin)} ~ ${formatTime(existing.endMin)}</strong>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-slate-500">남은 시간</span>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
+                ${formatRemaining(remMins)} (연장 ${existing.extensions}회)
+              </span>
+            </div>
+
+            <div class="pt-2.5 mt-1 border-t border-slate-200/80">
+              <div class="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  id="verifyFullNameInput"
+                  placeholder="본인 실명 입력 시 전체 성함 확인"
+                  onkeydown="if(event.key==='Enter') verifySeatOwner('${seatId}')"
+                  class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  onclick="verifySeatOwner('${seatId}')"
+                  class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                >
+                  실명 확인
+                </button>
+              </div>
+            </div>
+          </div>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-500">구역 안내</span>
+              <span class="font-semibold text-slate-700">${zoneInfo.ruleBadge}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-500">이용 시간</span>
+              <strong class="text-slate-900">${formatTime(existing.startMin)} ~ ${formatTime(existing.endMin)}</strong>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-slate-500">남은 시간</span>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
+                ${formatRemaining(remMins)} (연장 ${existing.extensions}회)
+              </span>
+            </div>
+
+            ${isPrivacyMasked ? `
+              <div class="pt-2.5 mt-1 border-t border-slate-200/80">
+                <div class="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    id="verifyFullNameInput"
+                    placeholder="본인 실명 입력 시 전체 성함 확인"
+                    onkeydown="if(event.key==='Enter') verifySeatOwner('${seatId}')"
+                    class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button
+                    onclick="verifySeatOwner('${seatId}')"
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                  >
+                    실명 확인
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                onclick="extendReservation('${seatId}', 60, true)"
+                class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+              >
+                ⏱️ +1시간 연장
+              </button>
+              <button
+                onclick="extendReservation('${seatId}', 120, true)"
+                class="py-2.5 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs sm:text-sm font-bold transition cursor-pointer"
+              >
+                ⏱️ +2시간 연장
+              </button>
+            </div>
+
+            <button
+              onclick="checkoutSeat('${seatId}', true)"
+              class="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-bold transition cursor-pointer"
+            >
+              퇴실 처리 (좌석 반납)
+            </button>
+          </div>
+        `;
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const nameInput = document.getElementById('reserveStudentName');
+      if (nameInput) setTimeout(() => nameInput.focus(), 50);
+    }
+
+    function verifySeatOwner(seatId) {
+      const res = reservations[seatId];
+      const input = document.getElementById('verifyFullNameInput');
+      if (!res || !input) return;
+
+      const entered = input.value.trim();
+      if (!entered) {
+        showToast('확인할 학생의 실명을 입력해 주세요.', 'warning');
+        return;
+      }
+
+      if (entered === res.studentName) {
+        const nameEl = document.getElementById('modalStudentNameDisplay');
+        if (nameEl) {
+          nameEl.innerHTML = `${res.studentName} <span class="text-xs text-emerald-600 font-semibold">(본인 확인됨)</span>`;
+        }
+        showToast('본인 실명이 확인되었습니다.', 'success');
+      } else {
+        showToast('입력하신 성함이 예약자 정보와 일치하지 않습니다.', 'error');
+      }
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('seatModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function confirmReservation(seatId) {
+      const nameInput = document.getElementById('reserveStudentName');
+      const agreeCheck = document.getElementById('agreeZoneRule');
+      const studentName = (nameInput.value || '').trim();
+
+      if (!studentName) {
+        showToast('예약할 학생 이름을 입력해 주세요.', 'error');
+        nameInput.focus();
+        return;
+      }
+
+      if (!agreeCheck.checked) {
+        showToast('구역 이용 규칙 안내에 동의해 주세요.', 'error');
+        return;
+      }
+
+      // 1인 1좌석 중복 예약 방지 안내 (기존 예약이 있는 경우 알림)
+      const duplicate = Object.values(reservations).find(r => r.studentName === studentName);
+      if (duplicate) {
+        showToast(`${formatStudentName(studentName)}님은 이미 ${duplicate.seatId} 좌석을 이용 중입니다. 기존 좌석 퇴실 후 새로 예약해 주세요.`, 'warning');
+        return;
+      }
+
+      const zone = seatId.split('-')[0];
+      reservations[seatId] = {
+        seatId,
+        zone,
+        studentName,
+        startMin: currentMinutes,
+        endMin: currentMinutes + 180, // 기본 3시간 (180분)
+        extensions: 0
+      };
+
+      highlightedStudentName = studentName;
+      document.getElementById('mySearchInput').value = studentName;
+
+      closeModal();
+      renderAll();
+      searchMyReservation(true);
+      const displayName = formatStudentName(studentName);
+      showToast(`${displayName}님, ${seatId} 좌석이 3시간(${formatTime(currentMinutes)}~${formatTime(currentMinutes + 180)}) 예약되었습니다.`, 'success');
+    }
+
+    function extendReservation(seatId, addMins, fromModal = false) {
+      const res = reservations[seatId];
+      if (!res) return;
+
+      // 최대 연장 제한 (최대 3회 / +3시간까지 연장 가능하도록 정책 설정)
+      const steps = addMins / 60;
+      if (res.extensions + steps > 3) {
+        showToast('연장은 기본 3시간 외 최대 3시간(총 6시간)까지만 가능합니다.', 'warning');
+        return;
+      }
+
+      res.endMin += addMins;
+      res.extensions += steps;
+
+      renderAll();
+      if (highlightedStudentName) searchMyReservation(true);
+      if (fromModal) openSeatModal(seatId);
+
+      const displayName = formatStudentName(res.studentName);
+      showToast(`${seatId}(${displayName}) 이용 시간이 +${steps}시간 연장되어 ${formatTime(res.endMin)}까지 이용 가능합니다.`, 'success');
+    }
+
+    function checkoutSeat(seatId, fromModal = false) {
+      const res = reservations[seatId];
+      if (!res) return;
+
+      const displayName = formatStudentName(res.studentName);
+      delete reservations[seatId];
+
+      if (fromModal) closeModal();
+      renderAll();
+      if (highlightedStudentName) searchMyReservation(true);
+
+      showToast(`${seatId}(${displayName}) 좌석이 퇴실 처리되어 다른 학생이 예약할 수 있습니다.`, 'info');
+    }
+
+    // =========================================================================
+    // 7. 내 좌석 검색 및 배너 관리
+    // =========================================================================
+    function searchMyReservation(silent = false) {
+      const query = (document.getElementById('mySearchInput').value || '').trim();
+      const banner = document.getElementById('myReservationBanner');
+      const infoEl = document.getElementById('myReservationInfo');
+      const actionsEl = document.getElementById('myReservationActions');
+
+      if (!query) {
+        highlightedStudentName = '';
+        banner.classList.add('hidden');
+        renderAll();
+        if (!silent) showToast('조회할 학생 이름을 입력해 주세요.', 'warning');
+        return;
+      }
+
+      highlightedStudentName = query;
+      renderAll();
+
+      const mySeats = Object.values(reservations).filter(r => r.studentName === query);
+      if (mySeats.length === 0) {
+        banner.classList.remove('hidden');
+        infoEl.innerHTML = `<span class="font-semibold text-slate-800">'${formatStudentName(query)}'</span> 학생 이름으로 예약된 좌석이 없습니다. 아래 배치도에서 초록색 빈 좌석을 클릭해 예약하세요.`;
+        actionsEl.innerHTML = `
+          <button onclick="clearMySearch()" class="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+            닫기
+          </button>
+        `;
+        if (!silent) showToast(`'${formatStudentName(query)}' 학생의 현재 예약 내역이 없습니다.`, 'info');
+        return;
+      }
+
+      const seat = mySeats[0];
+      const zoneInfo = ZONE_CONFIG[seat.zone];
+      const remMins = seat.endMin - currentMinutes;
+      const displayName = formatStudentName(seat.studentName);
+
+      banner.classList.remove('hidden');
+      infoEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-lg bg-amber-500 text-white font-bold text-xs">내 예약 좌석</span>
+          <strong class="text-base text-slate-900">${displayName}</strong>님의 좌석은
+          <strong class="text-blue-700 font-mono text-base underline">${seat.seatId} (${zoneInfo.name})</strong>입니다.
+          <span class="text-xs text-slate-600">· 이용 시간: <strong>${formatTime(seat.startMin)} ~ ${formatTime(seat.endMin)}</strong> (${formatRemaining(remMins)})</span>
+        </div>
+      `;
+
+      actionsEl.innerHTML = `
+        <button onclick="extendReservation('${seat.seatId}', 60)" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer">
+          +1시간 연장
+        </button>
+        <button onclick="checkoutSeat('${seat.seatId}')" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer">
+          퇴실하기
+        </button>
+        <button onclick="clearMySearch()" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+          선택 해제
+        </button>
+      `;
+
+      if (!silent) {
+        showToast(`${displayName}님의 좌석(${seat.seatId})을 배치도에 노란색으로 표시했습니다.`, 'success');
+      }
+    }
+
+    function clearMySearch() {
+      highlightedStudentName = '';
+      document.getElementById('mySearchInput').value = '';
+      document.getElementById('myReservationBanner').classList.add('hidden');
+      renderAll();
+    }
+
+    // =========================================================================
+    // 8. 커스텀 토스트 메시지 (alert() 미사용)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+
+      const styles = {
+        success: 'bg-slate-900 text-white border-l-4 border-emerald-400',
+        error: 'bg-slate-900 text-white border-l-4 border-rose-500',
+        warning: 'bg-slate-900 text-white border-l-4 border-amber-400',
+        info: 'bg-slate-800 text-white border-l-4 border-blue-400'
+      };
+
+      toast.className = `pointer-events-auto rounded-xl px-4 py-3 shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+      toast.textContent = message;
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    // 모달 배경 클릭 시 닫기
+    document.getElementById('seatModal').addEventListener('click', (e) => {
+      if (e.target.id === 'seatModal') closeModal();
+    });
+
+    // 초기 실행
+    window.addEventListener('DOMContentLoaded', () => {
+      loadRealisticPreset();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
